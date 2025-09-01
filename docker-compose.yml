@@ -1,0 +1,76 @@
+version: '3.8'
+
+services:
+  # Redis Cache
+  redis:
+    image: redis:7-alpine
+    container_name: ethereum-api-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+    restart: unless-stopped
+    networks:
+      - ethereum-api-network
+
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    container_name: ethereum-api-postgres
+    environment:
+      POSTGRES_DB: ethereum_api
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./src/database/init.sql:/docker-entrypoint-initdb.d/init.sql
+    restart: unless-stopped
+    networks:
+      - ethereum-api-network
+
+  # Ethereum API Backend
+  ethereum-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ethereum-api-backend
+    environment:
+      NODE_ENV: development
+      PORT: 3000
+      ETHERSCAN_API_KEY: ${ETHERSCAN_API_KEY}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ethereum_api
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres_password
+    ports:
+      - "3000:3000"
+    depends_on:
+      - redis
+      - postgres
+    volumes:
+      - ./logs:/app/logs
+      - ./src:/app/src
+    restart: unless-stopped
+    networks:
+      - ethereum-api-network
+    command: >
+      sh -c "
+        npm run migrate &&
+        npm run dev
+      "
+
+volumes:
+  redis_data:
+    driver: local
+  postgres_data:
+    driver: local
+
+networks:
+  ethereum-api-network:
+    driver: bridge
